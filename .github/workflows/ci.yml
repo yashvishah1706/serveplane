@@ -52,4 +52,7 @@ jobs:
           try: runpy.run_path('ci/k8s_smoke.py', run_name='__main__')
           except BaseException: print('::error title=Smoke start::'+traceback.format_exc().replace(chr(10),' | ')[-1500:]); sys.exit(1)"
       - if: failure()
-        run: kubectl get pods -o wide; for l in $(kubectl logs deploy/serveplane --tail=20 | tail -8); do :; done; echo "::error title=Pod log::$(kubectl logs deploy/serveplane --tail=15 | tr "\n" "|" | tail -c 1500)"
+        run: |
+          for x in "Pods:kubectl get pods" "Events:kubectl get events --sort-by=.lastTimestamp" "Moto:kubectl logs deploy/moto --tail=10" "Api:kubectl logs deploy/serveplane --tail=10" "Postgres:kubectl logs deploy/postgres --tail=5"; do
+            echo "::error title=${x%%:*}::$(${x#*:} 2>&1 | tail -15 | tr '\n' '|' | tail -c 1500)"
+          done
