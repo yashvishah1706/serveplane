@@ -45,7 +45,7 @@ jobs:
           kubectl rollout status deploy/serveplane --timeout=240s
       - name: Smoke test through the cluster
         run: |
-          pip install -r requirements.txt scikit-learn skl2onnx httpx
+          pip install -r requirements.txt scikit-learn skl2onnx httpx moto pytest
           kubectl port-forward svc/serveplane 8080:80 & kubectl port-forward svc/postgres 5432:5432 & kubectl port-forward svc/moto 5000:5000 &
           sleep 5
           python ci/k8s_smoke.py
