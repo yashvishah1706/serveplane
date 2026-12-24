@@ -1,0 +1,38 @@
+# Test-only stand-ins used in CI: PostgreSQL and the moto AWS emulator.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres}
+spec:
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - name: pg
+          image: postgres:16
+          env: [{name: POSTGRES_USER, value: dock}, {name: POSTGRES_PASSWORD, value: dock}, {name: POSTGRES_DB, value: dock}]
+          ports: [{containerPort: 5432}]
+          readinessProbe: {exec: {command: [pg_isready, -U, dock]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres}
+spec: {selector: {app: postgres}, ports: [{port: 5432}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: moto}
+spec:
+  selector: {matchLabels: {app: moto}}
+  template:
+    metadata: {labels: {app: moto}}
+    spec:
+      containers:
+        - name: moto
+          image: motoserver/moto:5.0.28
+          ports: [{containerPort: 5000}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: moto}
+spec: {selector: {app: moto}, ports: [{port: 5000}]}

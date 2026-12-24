@@ -1,0 +1,53 @@
+name: ci
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env: {POSTGRES_USER: dock, POSTGRES_PASSWORD: dock, POSTGRES_DB: dock}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U dock" --health-interval 5s --health-retries 20
+      kafka:
+        image: apache/kafka:3.7.0
+        ports: ["9092:9092"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -r requirements.txt "moto[server]" scikit-learn skl2onnx httpx pytest
+      - run: PGPASSWORD=dock psql -h localhost -U dock -d dock -c "create database docktest"
+      - name: Unit and integration tests
+        run: python -m pytest -q tests
+      - name: End to end with PostgreSQL, Kafka and the AWS emulator
+        run: python demo.py
+  kubernetes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - name: Build container image
+        run: docker build -t serveplane:latest .
+      - uses: helm/kind-action@v1
+        with: {cluster_name: serveplane}
+      - name: Deploy to Kubernetes
+        run: |
+          kind load docker-image serveplane:latest --name serveplane
+          kubectl apply -f k8s/deps-ci.yaml
+          kubectl create secret generic serveplane-env \
+            --from-literal=DATABASE_URL=postgresql://dock:dock@postgres/dock --from-literal=BUCKET=dock-models \
+            --from-literal=S3_ENDPOINT=http://moto:5000 --from-literal=AWS_ACCESS_KEY_ID=t --from-literal=AWS_SECRET_ACCESS_KEY=t \
+            --from-literal=AWS_DEFAULT_REGION=us-east-1 --from-literal=SCIENTIST_TOKEN=s --from-literal=OPERATOR_TOKEN=o
+          kubectl rollout status deploy/postgres deploy/moto --timeout=180s
+          kubectl apply -f k8s/serveplane.yaml
+          kubectl rollout status deploy/serveplane --timeout=240s
+      - name: Smoke test through the cluster
+        run: |
+          pip install -r requirements.txt scikit-learn skl2onnx httpx
+          kubectl port-forward svc/serveplane 8080:80 & kubectl port-forward svc/postgres 5432:5432 & kubectl port-forward svc/moto 5000:5000 &
+          sleep 5
+          python ci/k8s_smoke.py
+      - if: failure()
+        run: kubectl get pods -o wide; kubectl logs deploy/serveplane --tail=80 || true

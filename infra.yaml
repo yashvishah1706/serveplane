@@ -1,0 +1,8 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Model storage for ServePlane Cloud
+Resources:
+  Models:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: dock-models
+      VersioningConfiguration: {Status: Enabled}

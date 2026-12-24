@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+boto3
+numpy
+onnx
+onnxruntime
+psycopg2-binary
+kafka-python
