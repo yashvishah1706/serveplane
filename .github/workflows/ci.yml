@@ -50,4 +50,4 @@ jobs:
           sleep 5
           python ci/k8s_smoke.py
       - if: failure()
-        run: kubectl get pods -o wide; kubectl logs deploy/serveplane --tail=80 || true
+        run: kubectl get pods -o wide; for l in $(kubectl logs deploy/serveplane --tail=20 | tail -8); do :; done; echo "::error title=Pod log::$(kubectl logs deploy/serveplane --tail=15 | tr "\n" "|" | tail -c 1500)"
