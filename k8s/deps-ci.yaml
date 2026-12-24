@@ -30,6 +30,7 @@ spec:
       containers:
         - name: moto
           image: motoserver/moto:5.0.28
+          command: [moto_server, -H, 0.0.0.0, -p, "5000"]
           ports: [{containerPort: 5000}]
           readinessProbe: {tcpSocket: {port: 5000}, periodSeconds: 2}
 ---
