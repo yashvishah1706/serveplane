@@ -48,6 +48,8 @@ jobs:
           pip install -r requirements.txt scikit-learn skl2onnx httpx moto pytest
           kubectl port-forward svc/serveplane 8080:80 & kubectl port-forward svc/postgres 5432:5432 & kubectl port-forward svc/moto 5000:5000 &
           sleep 5
-          python ci/k8s_smoke.py
+          python -c "import runpy,traceback,sys
+          try: runpy.run_path('ci/k8s_smoke.py', run_name='__main__')
+          except BaseException: print('::error title=Smoke start::'+traceback.format_exc().replace(chr(10),' | ')[-1500:]); sys.exit(1)"
       - if: failure()
         run: kubectl get pods -o wide; for l in $(kubectl logs deploy/serveplane --tail=20 | tail -8); do :; done; echo "::error title=Pod log::$(kubectl logs deploy/serveplane --tail=15 | tr "\n" "|" | tail -c 1500)"
