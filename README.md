@@ -47,7 +47,7 @@ local AWS emulator (27 resources) and read back through the AWS API: 13 of 13 ch
 
 ## Results (test data, one machine)
 
-- 32 tests pass; 27 of 27 planted bugs caught (`mutate.py`). Some first survived (audit deletion; three break rules that the model already covered; a duplicate check that only saved an LLM call), so tests were added.
+- 31 tests pass; 27 of 27 planted bugs caught (`mutate.py`). Some first survived (audit deletion; three break rules that the model already covered; a duplicate check that only saved an LLM call), so tests were added.
 - End to end (`demo.py`, real PostgreSQL, Kafka and HTTP server, AWS emulator): 3 bad models refused, 3,000 requests during a canary release with 0 errors, canary promoted, 8 events delivered, audit record intact.
 - CI on GitHub Actions also builds the Docker image and runs it with 2 replicas in a Kubernetes (kind) cluster.
 
