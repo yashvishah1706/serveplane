@@ -1,0 +1,80 @@
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - name: healthy traffic raises nothing
+    interval: 1m
+    input_series:
+      - {series: 'serveplane_requests_total{model="fraud",version="1",status="ok"}', values: '0+1000x90'}
+      - {series: 'serveplane_requests_total{model="fraud",version="1",status="error"}', values: '0+1x90'}
+      - {series: 'serveplane_request_seconds_bucket{model="fraud",le="0.1"}', values: '0+990x90'}
+      - {series: 'serveplane_request_seconds_bucket{model="fraud",le="0.25"}', values: '0+1000x90'}
+      - {series: 'serveplane_request_seconds_bucket{model="fraud",le="+Inf"}', values: '0+1000x90'}
+    alert_rule_test:
+      - {eval_time: 80m, alertname: PredictionErrorBudgetBurn, exp_alerts: []}
+      - {eval_time: 80m, alertname: PredictionSlow, exp_alerts: []}
+  - name: error spike pages after both windows are over budget
+    interval: 1m
+    input_series:
+      - {series: 'serveplane_requests_total{model="fraud",version="1",status="ok"}', values: '0+1000x120'}
+      - {series: 'serveplane_requests_total{model="fraud",version="1",status="error"}', values: '0+1x60 60+150x60'}
+    alert_rule_test:
+      - {eval_time: 62m, alertname: PredictionErrorBudgetBurn, exp_alerts: []}
+      - eval_time: 100m
+        alertname: PredictionErrorBudgetBurn
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations: {summary: "Predictions failing fast enough to spend the monthly error budget in about 2 days", runbook: "RUNBOOK.md#prediction-errors"}
+  - name: slow model opens a ticket
+    interval: 1m
+    input_series:
+      - {series: 'serveplane_request_seconds_bucket{model="fraud",le="0.1"}', values: '0+100x30'}
+      - {series: 'serveplane_request_seconds_bucket{model="fraud",le="0.25"}', values: '0+200x30'}
+      - {series: 'serveplane_request_seconds_bucket{model="fraud",le="0.5"}', values: '0+1000x30'}
+      - {series: 'serveplane_request_seconds_bucket{model="fraud",le="+Inf"}', values: '0+1000x30'}
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PredictionSlow
+        exp_alerts:
+          - exp_labels: {severity: ticket, model: fraud}
+            exp_annotations: {summary: "p95 prediction time over 250 ms for fraud", runbook: "RUNBOOK.md#slow-predictions"}
+  - name: canary rollback opens a ticket
+    interval: 1m
+    input_series:
+      - {series: 'serveplane_canary_decisions_total{model="fraud",result="rolled_back"}', values: '0 0 0 1 1 1'}
+    alert_rule_test:
+      - {eval_time: 2m, alertname: CanaryRolledBack, exp_alerts: []}
+      - eval_time: 4m
+        alertname: CanaryRolledBack
+        exp_alerts:
+          - exp_labels: {severity: ticket, model: fraud, result: rolled_back}
+            exp_annotations: {summary: "A new version of fraud was rolled back automatically", runbook: "RUNBOOK.md#canary-rolled-back"}
+  - name: rejected LLM answers and spend
+    interval: 1m
+    input_series:
+      - {series: 'serveplane_llm_calls_total{prompt="break-summary",version="2",outcome="accepted"}', values: '0+60x40'}
+      - {series: 'serveplane_llm_calls_total{prompt="break-summary",version="2",outcome="rejected"}', values: '0+5x10 50+40x30'}
+      - {series: 'serveplane_llm_cost_usd_total{prompt="break-summary"}', values: '0+0.1x30 3+1x60'}
+    alert_rule_test:
+      - {eval_time: 9m, alertname: LLMAnswersRejected, exp_alerts: []}
+      - eval_time: 35m
+        alertname: LLMAnswersRejected
+        exp_alerts:
+          - exp_labels: {severity: ticket, prompt: break-summary}
+            exp_annotations: {summary: "Over 20% of break-summary answers rejected", runbook: "RUNBOOK.md#llm-answers-rejected"}
+      - {eval_time: 30m, alertname: LLMSpendHigh, exp_alerts: []}
+      - eval_time: 85m
+        alertname: LLMSpendHigh
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations: {summary: "LLM spend over $25 in the last hour", runbook: "RUNBOOK.md#llm-spend"}
+  - name: breaks backlog pages
+    interval: 1m
+    input_series:
+      - {series: 'serveplane_break_oldest_unprocessed_seconds', values: '60 120 600 1000 1100 1200 1300 1400 1500 1600'}
+    alert_rule_test:
+      - {eval_time: 4m, alertname: BreaksBacklog, exp_alerts: []}
+      - eval_time: 9m
+        alertname: BreaksBacklog
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations: {summary: "A settlement break has waited over 15 minutes", runbook: "RUNBOOK.md#breaks-backlog"}

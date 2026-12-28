@@ -6,3 +6,5 @@ onnx
 onnxruntime
 psycopg2-binary
 kafka-python
+prometheus_client
+pyyaml

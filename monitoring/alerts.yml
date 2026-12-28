@@ -1,0 +1,39 @@
+# Alert rules for SRE. Each has a runbook section in monitoring/RUNBOOK.md.
+groups:
+  - name: serveplane
+    rules:
+      - alert: PredictionErrorBudgetBurn
+        # SLO: 99.5% of predictions succeed. Fast burn = using 2% of a 30-day budget in an hour (14.4x).
+        expr: |
+          (sum(rate(serveplane_requests_total{status!="ok"}[5m])) / sum(rate(serveplane_requests_total[5m]))) > (14.4 * 0.005)
+          and
+          (sum(rate(serveplane_requests_total{status!="ok"}[1h])) / sum(rate(serveplane_requests_total[1h]))) > (14.4 * 0.005)
+        for: 2m
+        labels: {severity: page}
+        annotations: {summary: "Predictions failing fast enough to spend the monthly error budget in about 2 days", runbook: "RUNBOOK.md#prediction-errors"}
+      - alert: PredictionSlow
+        expr: histogram_quantile(0.95, sum by (le, model) (rate(serveplane_request_seconds_bucket[5m]))) > 0.25
+        for: 10m
+        labels: {severity: ticket}
+        annotations: {summary: "p95 prediction time over 250 ms for {{ $labels.model }}", runbook: "RUNBOOK.md#slow-predictions"}
+      - alert: CanaryRolledBack
+        expr: increase(serveplane_canary_decisions_total{result="rolled_back"}[15m]) > 0
+        labels: {severity: ticket}
+        annotations: {summary: "A new version of {{ $labels.model }} was rolled back automatically", runbook: "RUNBOOK.md#canary-rolled-back"}
+      - alert: LLMAnswersRejected
+        # More than 20% of LLM answers failing the output check suggests a model or prompt change went wrong.
+        expr: |
+          sum by (prompt) (rate(serveplane_llm_calls_total{outcome="rejected"}[15m]))
+          / sum by (prompt) (rate(serveplane_llm_calls_total[15m])) > 0.20
+        for: 10m
+        labels: {severity: ticket}
+        annotations: {summary: "Over 20% of {{ $labels.prompt }} answers rejected", runbook: "RUNBOOK.md#llm-answers-rejected"}
+      - alert: LLMSpendHigh
+        expr: sum(increase(serveplane_llm_cost_usd_total[1h])) > 25
+        labels: {severity: ticket}
+        annotations: {summary: "LLM spend over $25 in the last hour", runbook: "RUNBOOK.md#llm-spend"}
+      - alert: BreaksBacklog
+        expr: serveplane_break_oldest_unprocessed_seconds > 900
+        for: 5m
+        labels: {severity: page}
+        annotations: {summary: "A settlement break has waited over 15 minutes", runbook: "RUNBOOK.md#breaks-backlog"}

@@ -1,6 +1,8 @@
 """Routes predictions to the live model and a small share to the canary; decides the canary on its own."""
 import hashlib, threading
+import numpy as np
 from .core import predict
+from .metrics import CANARY
 
 class Router:
     def __init__(self, registry, share=0.10, sample=200, max_bad=0.02, max_disagree=0.10):
@@ -33,7 +35,16 @@ class Router:
             s[0] += 1; s[1] += bad; s[2] += differ
             n, errors, diffs = s
         if errors > self.max_bad * self.sample or diffs > self.max_disagree * self.sample:
-            self.reg.finish(name, version, False, f"errors={errors} disagreements={diffs} of {n}")
+            if self.reg.finish(name, version, False, f"errors={errors} disagreements={diffs} of {n}"):
+                CANARY.labels(name, "rolled_back").inc()
         elif n >= self.sample:
-            self.reg.finish(name, version, True, f"errors={errors} disagreements={diffs} of {n}")
+            if self.reg.finish(name, version, True, f"errors={errors} disagreements={diffs} of {n}"):
+                CANARY.labels(name, "promoted").inc()
         return (live_v, answer) if other is None else (version, other)
+
+    def confidence(self, name, x):
+        """Probability of class 1 from the live model, for callers that act on the answer automatically."""
+        live_v, live_sha = self.reg.routes(name)["live"]
+        sess = self._session(live_sha)
+        out = sess.run(None, {sess.get_inputs()[0].name: np.asarray(x, np.float32)})
+        return float(np.asarray(out[1])[0][1]) if len(out) > 1 else float(out[0][0])

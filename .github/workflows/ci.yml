@@ -22,6 +22,35 @@ jobs:
         run: python -m pytest -q tests
       - name: End to end with PostgreSQL, Kafka and the AWS emulator
         run: python demo.py
+      - name: Settlement break pipeline with a crashed worker and re-sent messages
+        run: python ops_demo.py
+  monitoring:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alert rules and their tests
+        run: |
+          curl -sSL https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.linux-amd64.tar.gz | tar -xz
+          ./prometheus-3.5.0.linux-amd64/promtool check rules monitoring/alerts.yml
+          ./prometheus-3.5.0.linux-amd64/promtool test rules monitoring/alerts_test.yml
+  terraform:
+    runs-on: ubuntu-24.04
+    defaults: {run: {working-directory: infra/terraform}}
+    env: {AWS_ACCESS_KEY_ID: test, AWS_SECRET_ACCESS_KEY: test, AWS_DEFAULT_REGION: us-east-1}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install "moto[server]" boto3 checkov
+      - run: terraform fmt -check && terraform init -input=false && terraform validate
+      - run: checkov -d . --framework terraform --compact --quiet
+      - name: Apply to a local AWS emulator and check what was built
+        run: |
+          (MOTO_IAM_LOAD_MANAGED_POLICIES=true moto_server -p 5556 -s &) ; sleep 5
+          printf 'env = "uat"\naccount_id = "123456789012"\naws_endpoint = "https://localhost:5556"\n' > ci.tfvars
+          terraform apply -input=false -auto-approve -var-file=ci.tfvars
+          AWS_ENDPOINT=https://localhost:5556 python tests/check_deployed.py uat 123456789012
   kubernetes:
     runs-on: ubuntu-24.04
     steps:
